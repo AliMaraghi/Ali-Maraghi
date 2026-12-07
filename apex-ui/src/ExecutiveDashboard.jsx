@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import FocusHome, { useRemembered } from "./FocusHome.jsx";
+import Workspace from "./Workspace.jsx";
 
 // Reads GET /api/dashboard - a cheap re-shaping of the real agent_telemetry data (see
 // scripts/orchestrator.py's dashboard_payload()). No fabricated scores anywhere: "status" and
@@ -1167,7 +1168,7 @@ export default function ExecutiveDashboard({ onOpenSwarmPanel, onOpenChat, lastA
   return (
     <div dir={lang === "fa" ? "rtl" : "ltr"} style={{ position: "absolute", inset: 0, color: "#ffffff", fontSize: 16,
                                                      fontFamily: 'Vazirmatn, "Segoe UI", Tahoma, system-ui, sans-serif' }}>
-      <FocusHome lang={lang} setLang={setLang} data={data} unreachable={unreachable} lastAction={lastAction} areas={areas}
+      <Workspace lang={lang} setLang={setLang} data={data} unreachable={unreachable} lastAction={lastAction} areas={areas}
                  onOpenChat={onOpenChat} onOpenAgents={onOpenSwarmPanel} />
 
       {openModalDomain === "google" && (

@@ -430,3 +430,56 @@ class StudioSchema(unittest.TestCase):
             c = sqlite3.connect(db)
             self.assertEqual([r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")], ["keep"])
             c.close()
+
+
+class Factory(unittest.TestCase):
+    EN = ["Why do we decide worse at night?", "A tired mind looks for the short road, not the right one.", "Every small choice in the day spends a little of that strength.",
+          "By evening the easy option simply looks correct.", "That is why late purchases bring more regret.", "One plain rule helps: at night only write it down.",
+          "Leave the big decision for the morning."]
+
+    def llm(self, verdicts):
+        calls = {"critic": 0, "script": 0}
+        def run(system, user, n):
+            if "strict script editor" in system:
+                calls["critic"] += 1
+                return verdicts[min(calls["critic"], len(verdicts)) - 1]
+            calls["script"] += 1
+            return "\n".join(self.EN)
+        return run, calls
+
+    def test_line_runs_in_order_and_progress_is_readable(self):
+        import shutil, tempfile
+        from apex import factory, studio_factory as sf
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg not installed here")
+        with tempfile.TemporaryDirectory() as d:
+            llm, calls = self.llm(["PASS\nargues the idea"])
+            job = sf.new_job("Why we make worse decisions late at night", "en", time.time())
+            out = factory.run(job, llm, d)
+            self.assertEqual((out["status"], [s["stage"] for s in out["pipeline"]], {s["state"] for s in out["pipeline"]}), ("RENDERED", list(factory.STAGES), {"DONE"}))
+            st = factory.status(d, job["job_id"])
+            self.assertEqual((st["state"], st["task_id"]), ("DONE", job["job_id"]))
+            self.assertIsNone(factory.status(d, "../../etc/passwd"))
+
+    def test_critic_stops_the_line_after_one_failed_repair_and_nothing_is_rendered(self):
+        import tempfile
+        from pathlib import Path
+        from apex import factory, studio_factory as sf
+        with tempfile.TemporaryDirectory() as d:
+            llm, calls = self.llm(["FAIL\nargues the opposite", "FAIL\nstill the opposite"])
+            job = sf.new_job("Why we make worse decisions late at night", "en", time.time())
+            out = factory.run(job, llm, d, ffmpeg="/nonexistent")
+            self.assertEqual((out["status"], out["hold_code"][:15], calls), ("QUALITY_HOLD", "CRITIC_REJECTED", {"critic": 2, "script": 2}))
+            self.assertEqual([s["state"] for s in out["pipeline"]], ["DONE", "DONE", "STOPPED", "WAITING", "WAITING"])
+            self.assertFalse((Path(d) / "runtime" / "studio" / job["job_id"] / "film.mp4").exists())
+            unclear, _ = self.llm(["maybe"])
+            self.assertEqual(factory.critique(unclear, job, self.EN)[0], False)       # no verdict is not a pass
+
+    def test_other_domains_are_held_not_faked(self):
+        import tempfile
+        from apex import factory, studio_factory as sf
+        self.assertEqual([factory.classify(t, None) for t in ("review my spending and budget", "write a hinge opener", "a video about my budget", "anything else")],
+                         ["finance", "dating", "video", "video"])
+        with tempfile.TemporaryDirectory() as d:
+            job = {**sf.new_job("review my spending and budget please", "en", time.time()), "domain": "finance"}
+            self.assertEqual(factory.run(job, None, d)["hold_code"][:15], "ROUTE_NOT_BUILT")

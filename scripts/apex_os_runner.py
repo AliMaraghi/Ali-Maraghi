@@ -198,18 +198,16 @@ def _local_llm():
 
 
 def _make_film(root, job, llm, now):
-    """Script, then narration if a voice key and budget exist (otherwise a silent draft that says why), then the render."""
-    from apex import studio_factory, studio_voice
-    lines = studio_factory.write_script(llm, job)
+    """One task down the factory line. Narration is used if a voice key and budget exist; otherwise the film is silent and says why."""
+    from apex import factory, studio_factory, studio_voice
     key, narrate = studio_voice.load_key(root), None
     if key:
-        chars = sum(len(l) for l in lines)
         def narrate(text, out, _state={}):
             if "admitted" not in _state:
                 with Ledger(root) as ledger:                       # reserved before the first paid call; held only for the write
-                    _state["admitted"] = studio_voice.admit(ledger, job["job_id"], chars, now)
+                    _state["admitted"] = studio_voice.admit(ledger, job["job_id"], 1200, now)
             studio_voice.speak(key, text, job["language"], out)
-    film = studio_factory.render(job, lines, root / "runtime" / "studio", ffmpeg=studio_factory.ffmpeg_bin(root), narrate=narrate)
+    film = factory.run(job, llm, root, narrate=narrate, ffmpeg=studio_factory.ffmpeg_bin(root))
     if film.get("narration"):
         film["narration"]["estimated_cost_pence"] = studio_voice.estimate_pence(film["narration"]["chars"])
         film["cost"] = film["narration"]["estimated_cost_pence"]
@@ -420,14 +418,7 @@ def cycle(root: Path = ROOT, now: float | None = None, fetch=None, llm="auto", r
         tmp = ideas_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(ideas, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, ideas_file)                                # claimed before work: a crash cannot render the same idea twice
-        try:
-            film = _make_film(root, job, llm, now)
-        except studio_factory.Hold as hold:
-            film = {"event": "studio_film", "job_id": job["job_id"], "status": "QUALITY_HOLD", "hold_code": str(hold)[:200], "brief": job["brief"],
-                    "language": job["language"], "idea_received_at": job["idea_received_at"], "queued": len(ideas)}
-        except Exception as exc:                                   # noqa: BLE001
-            film = {"event": "studio_film", "job_id": job["job_id"], "status": "FAILED", "hold_code": f"{type(exc).__name__}: {str(exc)[:160]}", "brief": job["brief"],
-                    "language": job["language"], "idea_received_at": job["idea_received_at"], "queued": len(ideas)}
+        film = _make_film(root, job, llm, now)                     # the factory never raises: a held task comes back as QUALITY_HOLD
         film["queued"] = len(ideas)
         to_record.append(("studio_film", film))
         actions.append({"task": "studio_film", "result": film["status"], "detail": f"{film['job_id']} {film.get('hold_code') or film.get('label')}"})

@@ -395,6 +395,39 @@ class VoiceChatApp:
                 except (ValueError, TypeError, AttributeError) as exc:
                     return self._respond(start_response, 400, {"error": str(exc)[:160] or "BAD_REQUEST"})
             return self._respond(start_response, 200, {"gates": venture.GATES, "ventures": venture.load(self.root)})
+        if path == "/api/factory/status":
+            from urllib.parse import parse_qs
+            from apex import factory
+            st = factory.status(self.root, (parse_qs(environ.get("QUERY_STRING", "")).get("id") or [""])[0])
+            return self._respond(start_response, 200 if st else 404, st or {"error": "NOT_FOUND"})
+        if path == "/api/factory/run":
+            if method != "POST":
+                start_response("405 Method Not Allowed", CORS_HEADERS + [("Allow", "POST, OPTIONS")])
+                return [b""]
+            length = environ.get("CONTENT_LENGTH", "")
+            if not length.isdecimal() or not 5 <= int(length) <= 4000:
+                return self._respond(start_response, 400, {"error": "BAD_CONTENT_LENGTH"})
+            try:
+                from apex import factory, studio_factory
+                body = json.loads(environ["wsgi.input"].read(int(length)))
+                job = studio_factory.new_job(body.get("text"), body.get("language", "en"), time.time())
+                job["domain"] = factory.classify(job["brief"], body.get("domain"))
+            except (ValueError, AttributeError) as exc:
+                return self._respond(start_response, 400, {"error": "BAD_REQUEST", "detail": str(exc)[:120]})
+            ideas_file = Path(self.root) / "runtime" / "inbox" / "studio_ideas.json"
+            ideas_file.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                ideas = json.loads(ideas_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                ideas = []
+            if len(ideas) >= 10:
+                return self._respond(start_response, 429, {"error": "QUEUED_CAPACITY", "queued": len(ideas)})
+            if not any(i["idea_id"] == job["idea_id"] for i in ideas):
+                ideas.append(job)
+                tmp = ideas_file.with_suffix(".tmp")
+                tmp.write_text(json.dumps(ideas, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, ideas_file)
+            return self._respond(start_response, 200, {"task_id": job["job_id"], "domain": job["domain"], "queued": len(ideas), "poll": "/api/factory/status?id=" + job["job_id"]})
         if path == "/api/studio/idea":
             if method != "POST":
                 start_response("405 Method Not Allowed", CORS_HEADERS + [("Allow", "POST, OPTIONS")])
