@@ -1,7 +1,7 @@
 """Chooses which trend is worth a film, shapes the script, and writes the title, description and hashtags.
 
-Niche: the local model sorts the leading trends into finance, tech, business, health or other (with a keyword fallback
-when its answer cannot be read). "High" simply means one of the four advertiser-heavy niches; no CPM or revenue figure
+Niche: a trend is given a niche only when its own words (or its headline) support it; the local model can lower that
+rating or choose between supported niches, never raise one on its own. "High" simply means one of the four advertiser-heavy niches; no CPM or revenue figure
 is claimed. Films are made unattended only for finance, tech and business; health trends are listed but not selected.
 Script shape: line one is the hook, the middle lines carry the value, the last line is the call to action.
 Hashtags are the model's suggestions checked for shape; nothing here knows their real traffic.
@@ -39,8 +39,11 @@ def classify(clusters: list, llm, top: int = 20) -> list:
     for i, c in enumerate(clusters):
         text = (c["label"] + " " + " ".join(c["news"])).lower()
         keyword = next((n for n in NICHES if re.search(KEYWORDS[n], text)), "other")
-        c["niche"] = answers.get(i, keyword) if i < top else keyword
-        c["niche_from"] = "model" if i in answers else "keywords"
+        said = answers.get(i) if i < top else None
+        # A niche needs evidence in the words themselves. The model may only lower a rating (to "other") or pick between niches the
+        # words support; its first live run called three football fixtures finance, tech and business.
+        c["niche"] = "other" if said == "other" or keyword == "other" else (said if said and re.search(KEYWORDS[said], text) else keyword)
+        c["niche_from"] = "model and keywords" if said and said == c["niche"] else "keywords"
         c["cpm_tier"] = "high" if c["niche"] in NICHES else "low"
     return clusters
 

@@ -21,7 +21,7 @@ FIT = {"technology": (1.3, r"\b(ai|iphone|android|app|tesla|nvidia|openai|chatgp
        "entertainment": (1.1, r"\b(trailer|netflix|album|movie|film|series|season|game|gta|concert)\b"),
        "lifestyle": (1.1, r"\b(recipe|diet|fitness|travel|flight|hotel|fashion|skincare)\b")}
 AVOID = re.compile(r"\b(dead|dies|death|killed|shooting|crash|earthquake|war|attack|murder|funeral|obituary)\b", re.I)
-FIXTURE = re.compile(r"\b(vs\.?|v)\b|\s[-–]\s", re.I)                # "Team A vs Team B": over in a day, little to say to a world audience
+FIXTURE = re.compile(r"\b(vs\.?|v|versus|against|standings|score|scores|lineups?|fixtures?|match|highlights)\b|\s[-–]\s", re.I)                # "Team A vs Team B": over in a day, little to say to a world audience
 
 
 def scan(fetch, previous: dict | None = None, now: float = 0.0, markets=None) -> dict:

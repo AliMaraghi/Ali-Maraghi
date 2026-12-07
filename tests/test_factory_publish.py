@@ -192,8 +192,13 @@ class TrendsAndChoice(unittest.TestCase):
         self.assertIsNone(viral_engine.select(groups, {"ai agents"}))                                      # never the same topic twice
         health = [{"label": "new diet", "news": [], "sensitive": False, "short_lived": False, "niche": "health"}]
         self.assertIsNone(viral_engine.select(health, set()))
-        modelled = viral_engine.classify([dict(g) for g in groups], lambda s, u, n: "1: finance\n2: nonsense\n3: other")
-        self.assertEqual((modelled[0]["niche"], modelled[0]["niche_from"], modelled[1]["niche_from"]), ("finance", "model", "keywords"))
+        order = [g["label"] for g in groups]
+        wrong = viral_engine.classify([dict(g) for g in groups], lambda s, u, n: "\n".join(f"{i + 1}: finance" for i in range(len(order))))
+        self.assertEqual({g["label"]: g["niche"] for g in wrong}["Lakers vs Celtics"], "other")            # the model cannot promote a fixture into a niche
+        self.assertEqual({g["label"]: g["niche"] for g in wrong}["AI agents"], "tech")                     # nor move a topic to a niche its words do not support
+        veto = viral_engine.classify([dict(g) for g in groups], lambda s, u, n: "\n".join(f"{i + 1}: other" for i in range(len(order))))
+        self.assertIsNone(viral_engine.select(veto, set()))                                                # but it can lower one
+        self.assertTrue(all(global_trends.global_trend_swarm.FIXTURE.search(t) for t in ("Seville versus Malaga", "Sevilla FC vs Málaga CF standings", "heat vs pacers")))
 
     def test_listing_text_is_checked_and_falls_back(self):
         job = {"brief": "AI agents: OpenAI ships new AI agents"}
