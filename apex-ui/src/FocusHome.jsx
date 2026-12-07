@@ -190,7 +190,7 @@ function ago(seconds, lang) {
 // The ONE thing. Fixed priority, top wins; no scoring, no model.
 // When one week of food spending runs well above the four before it, ask - once per week -
 // and keep the owner's own answer. The question states figures only; it suggests no reason.
-function SpikeCheckin({ spend, t }) {
+function SpikeCheckin({ spend, t, lang }) {
   const [note, setNote] = useState("");
   const [saved, setSaved] = useState(false);
   const spike = spend && spend.spike;
@@ -457,7 +457,7 @@ export default function FocusHome({ lang, setLang, data, unreachable, lastAction
           )}
         </Card>
 
-        <SpikeCheckin spend={scout && scout.spend} t={t} />
+        <SpikeCheckin spend={scout && scout.spend} t={t} lang={lang} />
         {scout && scout.spend && scout.spend.payday && (
           <div style={{ marginTop: 10, color: C.muted, fontSize: 13, lineHeight: 1.6 }}>
             {t.payLine(scout.spend.payday.weeks, scout.spend.payday.high_income_weeks, gbp(scout.spend.payday.avg_out_high_income_pence), gbp(scout.spend.payday.avg_out_other_pence))}

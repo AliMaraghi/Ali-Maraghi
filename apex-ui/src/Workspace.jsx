@@ -1,6 +1,6 @@
 // Unified workspace shell: sidebar, status bar and one main area. It only arranges and presents what the server
 // already reports; every state shown here (agent state, film stage, key present or not) is read from the API.
-import { useEffect, useRef, useState } from "react";
+import { Component, useEffect, useRef, useState } from "react";
 import FocusHome, { useRemembered } from "./FocusHome.jsx";
 
 const P = { bg: "#070b14", panel: "#0d1422", card: "#111a2c", line: "#1d2a44", text: "#eef2f8", muted: "#8e9db8", accent: "#6ea8ff",
@@ -59,6 +59,19 @@ function ago(ts, fa) {
   if (!ts) return null;
   const m = Math.max(0, Math.round((Date.now() / 1000 - ts) / 60));
   return m < 60 ? (fa ? `${m} دقیقه پیش` : `${m} min ago`) : m < 2880 ? (fa ? `${Math.round(m / 60)} ساعت پیش` : `${Math.round(m / 60)} h ago`) : (fa ? `${Math.round(m / 1440)} روز پیش` : `${Math.round(m / 1440)} days ago`);
+}
+
+// One broken panel must never blank the whole dashboard: the fault is contained, named and recoverable.
+class Guard extends Component {
+  constructor(props) { super(props); this.state = { failed: null }; }
+  static getDerivedStateFromError(error) { return { failed: String((error && error.message) || error) }; }
+  componentDidUpdate(prev) { if (prev.name !== this.props.name && this.state.failed) this.setState({ failed: null }); }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (<div className="ws-pad"><div className="ws-note">{this.props.fa ? "این بخش باز نشد؛ بقیهٔ سیستم کار می‌کند." : "This panel could not open; the rest keeps working."}
+      <div style={{ fontSize: 12, opacity: 0.8, marginTop: 6 }} dir="ltr">{this.state.failed}</div>
+      <button className="ws-ghost" style={{ marginTop: 10 }} onClick={() => this.setState({ failed: null })}>{this.props.fa ? "دوباره" : "Try again"}</button></div></div>);
+  }
 }
 
 const STAGE_FA = { SCOUT: "جست‌وجو", BRAIN: "نوشتن", CRITIC: "منتقد", STUDIO: "استودیو", QC: "کنترل نهایی", PUBLISH: "انتشار" };
@@ -343,6 +356,7 @@ export default function Workspace({ lang, setLang, data, unreachable, lastAction
         </header>
         <div className="ws-body">
           {unreachable && <div className="ws-pad" style={{ paddingBottom: 0 }}><div className="ws-note">{t.offline}</div></div>}
+          <Guard name={tab} fa={fa}>
           {tab === "all" ? <FocusHome lang={lang} setLang={setLang} data={data} unreachable={unreachable} lastAction={lastAction} areas={areas} onOpenChat={onOpenChat} onOpenAgents={onOpenAgents} />
             : <div className="ws-pad" style={{ display: "grid", gap: 18 }}>
                 {tab === "home" && <>{studio}<Agents t={t} fa={fa} agents={(agents || []).filter((a) => a.state === "PENDING_APPROVAL" || a.state.startsWith("BLOCKED"))} /></>}
@@ -354,6 +368,7 @@ export default function Workspace({ lang, setLang, data, unreachable, lastAction
                 {tab === "money" && <Money t={t} fa={fa} os={os} />}
                 {tab === "connections" && <Connections t={t} fa={fa} />}
               </div>}
+          </Guard>
         </div>
       </div>
       {setup && <Setup t={t} fa={fa} keys={missing.length ? missing : KEYS} onSaved={loadKeys} onClose={() => setSetup(false)} />}

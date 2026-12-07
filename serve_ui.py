@@ -28,6 +28,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("Permissions-Policy", "camera=(self), microphone=(self)")
+        if not self.path.startswith("/api/"):
+            # The page, the service worker and the icons are re-checked on every visit, so a new deploy (or a fix) reaches the
+            # browser at once instead of an old copy being reused for hours or days. Only content-hashed assets are kept.
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable" if self.path.startswith("/assets/") else "no-cache")
         super().end_headers()
 
     def _plain(self, status, text):
