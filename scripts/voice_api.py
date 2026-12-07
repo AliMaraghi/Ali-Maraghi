@@ -400,7 +400,7 @@ class VoiceChatApp:
             from urllib.parse import parse_qs, quote
             from apex.studio_publish import connections
             _, _, _, platform, step = path.split("/")
-            host = environ.get("HTTP_HOST", "")
+            host = environ.get("HTTP_X_FORWARDED_HOST") or environ.get("HTTP_HOST", "")     # set by the dashboard's own proxy; only names on the fixed list are accepted
             try:
                 if step == "connect":
                     location = connections.connect_url(self.root, platform, host)

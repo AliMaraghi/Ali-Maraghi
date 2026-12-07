@@ -17,7 +17,7 @@ BIND = os.environ.get("APEX_UI_BIND", "")
 MAX_BODY = 12 * 1024 * 1024          # statement uploads; the backend applies its own limits too
 TIMEOUT = 330                         # the local model can take minutes to answer
 FORWARD_REQUEST = ("content-type", "accept", "accept-language", "cf-access-authenticated-user-email")
-FORWARD_RESPONSE = ("content-type", "allow", "cache-control")
+FORWARD_RESPONSE = ("content-type", "allow", "cache-control", "location")    # location: the account-connection redirects
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -50,6 +50,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self._plain(413, "too large")
         body = self.rfile.read(length) if length else None
         headers = {k: self.headers[k] for k in self.headers if k.lower() in FORWARD_REQUEST}
+        headers["X-Forwarded-Host"] = self.headers.get("Host", "")[:120]     # the backend checks it against its own fixed list before building a sign-in return address
         conn = http.client.HTTPConnection(BACKEND_HOST, BACKEND_PORT, timeout=TIMEOUT)
         try:
             conn.request(self.command, self.path, body=body, headers=headers)
