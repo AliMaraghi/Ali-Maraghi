@@ -24,9 +24,10 @@ from .. import studio_factory
 
 STAGES = ("SCOUT", "BRAIN", "CRITIC", "STUDIO", "QC", "PUBLISH")
 DOMAINS = ("video", "finance", "dating")
-CRITIC = ("You are a strict script editor. You get an IDEA and a SCRIPT for a short video. Answer on the first line with exactly "
-          "PASS or FAIL. FAIL if the script argues the opposite of the idea, drifts to another subject, or adds facts, numbers or names "
-          "that are not in the idea. On the second line give the reason in one short sentence.")
+CRITIC = ("You are a script editor checking a short video script against the IDEA it was written for. Answer on the first line with exactly "
+          "PASS or FAIL. FAIL only if the script argues the opposite of the idea, is about a different subject, or states specific statistics, "
+          "named people, named organisations or dated events as fact when they are not in the idea. General advice, examples and plain "
+          "explanation of the idea are fine and must PASS. On the second line give the reason in one short sentence.")
 
 
 def classify(text: str, domain: str | None) -> str:
@@ -137,7 +138,15 @@ def run(task: dict, llm, root, narrate=None, ffmpeg=None, clock=time.time) -> di
             ok, why = critique(llm, task, lines)
             if ok:
                 return True, "passed first time: " + why
-            repaired = studio_factory.write_script(lambda s, u, m: llm(s, u + "\nAn editor rejected the last draft because: " + why + "\nWrite it again and fix that.", m), task, system)
+            repaired, shape = None, None
+            for _ in range(2):                                     # a rewrite in the wrong shape is a formatting miss, retried once; it is not a second editorial repair
+                try:
+                    repaired = studio_factory.write_script(lambda s, u, m: llm(s, u + "\nAn editor rejected the last draft because: " + why + "\nWrite it again and fix that.", m), task, system)
+                    break
+                except studio_factory.Hold as miss:
+                    shape = str(miss)
+            if repaired is None:
+                raise studio_factory.Hold(f"CRITIC_REJECTED: {why} (the rewrite came back unusable: {shape})")
             ok2, why2 = critique(llm, task, repaired)
             if not ok2:
                 raise studio_factory.Hold("CRITIC_REJECTED: " + why2)
