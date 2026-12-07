@@ -284,9 +284,9 @@ class StudioFactory(unittest.TestCase):
 
     def test_release_gate_holds_a_silent_unconnected_film(self):
         from apex import studio_factory as sf
-        gate = sf.release_gate({"status": "RENDERED", "narration": None, "sha256": "x"}, None, [])
-        self.assertEqual(gate["decision"], "POLICY_HOLD")
-        self.assertEqual(len(gate["reasons"]), 3)
+        gate = sf.release_gate({"status": "RENDERED", "narration": None, "sha256": "x"})
+        self.assertEqual((gate["decision"], gate["reasons"], len(gate["notes"])), ("ELIGIBLE", [], 1))   # a silent film may leave; it is labelled silent
+        self.assertEqual(sf.release_gate({"status": "QUALITY_HOLD"})["decision"], "POLICY_HOLD")
 
     def test_narrated_render_uses_real_clip_lengths_and_voice_failure_falls_back(self):
         import shutil, subprocess, tempfile
@@ -300,7 +300,7 @@ class StudioFactory(unittest.TestCase):
             r = sf.render(sf.new_job("why we decide worse at night", "en", time.time()), ["Line number %s of the script here" % w for w in "one two three four five six seven".split()], Path(d), narrate=tone)
             self.assertEqual((r["label"], r["narration"]["lines"], r["file"]["audio_codec"]), ("NARRATED", 7, "aac"))
             self.assertTrue(abs(r["file"]["duration"] - (r["narration"]["seconds"] + 7 * 0.35)) < 0.6)
-            self.assertEqual(len(r["release"]["reasons"]), 2)             # narration no longer a reason; grant and destination still are
+            self.assertEqual((r["release"]["decision"], r["release"]["notes"]), ("ELIGIBLE", []))
             def broken(text, out):
                 raise sv.VoiceUnavailable("AUTH_REQUIRED: the OpenAI key was rejected")
             r2 = sf.render(sf.new_job("another idea about deciding at night", "en", time.time()), self.FA, Path(d), narrate=broken)
@@ -328,7 +328,7 @@ class StudioFactory(unittest.TestCase):
             self.skipTest("ffmpeg not installed here")
         with tempfile.TemporaryDirectory() as d:
             r = sf.render(sf.new_job("چرا شب‌ها بدتر تصمیم می‌گیریم", "fa", time.time()), self.FA, Path(d))
-            self.assertEqual((r["status"], r["file"]["width"], r["file"]["height"], r["release"]["decision"]), ("RENDERED", 1080, 1920, "POLICY_HOLD"))
+            self.assertEqual((r["status"], r["file"]["width"], r["file"]["height"], r["release"]["decision"]), ("RENDERED", 1080, 1920, "ELIGIBLE"))
             self.assertTrue(30 <= r["file"]["duration"] <= 60 and r["deadline_met"])
 
 
@@ -412,7 +412,7 @@ class StudioSchema(unittest.TestCase):
             db = Path(d) / "k.sqlite3"
             c = sqlite3.connect(db); c.execute("CREATE TABLE keep (x)"); c.execute("INSERT INTO keep VALUES (1)"); c.commit(); c.close()
             out = ss.apply(db, Path(d) / "rec", 1000.0)
-            self.assertEqual(len(out["applied"]), 10)
+            self.assertEqual(len(out["applied"]), len(ss.TABLES))
             self.assertTrue((Path(d) / "rec" / out["backup"]).is_file())
             self.assertEqual(ss.apply(db, Path(d) / "rec", 1001.0)["applied"], [])
             feed = lambda t, v: ("<rss xmlns:ht='https://trends.google.com/trending/rss'><channel><item><title>%s</title><ht:approx_traffic>%s</ht:approx_traffic>"
@@ -420,7 +420,7 @@ class StudioSchema(unittest.TestCase):
             res = g.scan(lambda url: feed("New iPhone", "200K+"), None, 5000.0)
             st = g.persist(db, res, res.pop("_rows"), 5000.0)
             self.assertEqual((st["rows"]["studio_global_sources"], st["rows"]["studio_global_trend_observations"], st["rows"]["studio_global_topics"],
-                              st["rows"]["studio_global_topic_evidence"], st["velocity_unknown"]), (13, 13, 1, 1, 13))   # one headline in 13 markets is one piece of evidence
+                              st["rows"]["studio_global_topic_evidence"], st["velocity_unknown"]), (len(g.MARKETS), len(g.MARKETS), 1, 1, len(g.MARKETS)))   # one headline in every market is one piece of evidence
             res2 = g.scan(lambda url: feed("New iPhone", "500K+"), None, 5000.0 + 7200)
             g.persist(db, res2, res2.pop("_rows"), 5000.0 + 7200)
             c = sqlite3.connect(db)
@@ -458,7 +458,9 @@ class Factory(unittest.TestCase):
             out = factory.run(job, llm, d)
             self.assertEqual((out["status"], [s["stage"] for s in out["pipeline"]], {s["state"] for s in out["pipeline"]}), ("RENDERED", list(factory.STAGES), {"DONE"}))
             st = factory.status(d, job["job_id"])
-            self.assertEqual((st["state"], st["task_id"]), ("DONE", job["job_id"]))
+            self.assertEqual((st["state"], st["task_id"], st["receipt"]["status"]), ("DONE", job["job_id"], "RENDERED"))
+            self.assertEqual({p["state"] for p in out["publications"]}, {"SKIPPED"})      # nothing connected: every platform is skipped, the film still finishes
+            self.assertTrue(out["genome"]["id"].startswith("g0-") and len(out["meta"]["hashtags"]) == 5)
             self.assertIsNone(factory.status(d, "../../etc/passwd"))
 
     def test_critic_stops_the_line_after_one_failed_repair_and_nothing_is_rendered(self):
@@ -470,7 +472,7 @@ class Factory(unittest.TestCase):
             job = sf.new_job("Why we make worse decisions late at night", "en", time.time())
             out = factory.run(job, llm, d, ffmpeg="/nonexistent")
             self.assertEqual((out["status"], out["hold_code"][:15], calls), ("QUALITY_HOLD", "CRITIC_REJECTED", {"critic": 2, "script": 2}))
-            self.assertEqual([s["state"] for s in out["pipeline"]], ["DONE", "DONE", "STOPPED", "WAITING", "WAITING"])
+            self.assertEqual([s["state"] for s in out["pipeline"]], ["DONE", "DONE", "STOPPED", "WAITING", "WAITING", "WAITING"])
             self.assertFalse((Path(d) / "runtime" / "studio" / job["job_id"] / "film.mp4").exists())
             unclear, _ = self.llm(["maybe"])
             self.assertEqual(factory.critique(unclear, job, self.EN)[0], False)       # no verdict is not a pass

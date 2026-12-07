@@ -1,4 +1,4 @@
-"""Global trend scan: Google Trends daily feeds for thirteen markets in nine languages, merged and ranked for a
+"""Global trend scan: Google Trends daily feeds for eighteen markets in thirteen languages, merged and ranked for a
 worldwide audience. One sequential pass in the existing background cycle (no resident agents, a few MB of memory).
 
 What the numbers are: "volume" is the search-volume band Google publishes; "velocity" is the change in that band since
@@ -15,7 +15,7 @@ import re
 from . import trend_scout
 
 MARKETS = {"US": "en", "GB": "en", "ES": "es", "MX": "es", "BR": "pt", "PT": "pt", "SA": "ar", "EG": "ar", "FR": "fr", "DE": "de",
-           "IN": "hi", "JP": "ja", "KR": "ko"}
+           "IN": "hi", "JP": "ja", "KR": "ko", "TW": "zh", "HK": "zh", "BD": "bn", "RU": "ru", "ID": "id"}
 FIT = {"technology": (1.3, r"\b(ai|iphone|android|app|tesla|nvidia|openai|chatgpt|robot|samsung|google|apple|microsoft)\b"),
        "money": (1.2, r"\b(bitcoin|crypto|stock|inflation|price|salary|bank|tax)\b"),
        "entertainment": (1.1, r"\b(trailer|netflix|album|movie|film|series|season|game|gta|concert)\b"),

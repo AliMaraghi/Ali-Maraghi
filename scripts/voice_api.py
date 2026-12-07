@@ -395,6 +395,50 @@ class VoiceChatApp:
                 except (ValueError, TypeError, AttributeError) as exc:
                     return self._respond(start_response, 400, {"error": str(exc)[:160] or "BAD_REQUEST"})
             return self._respond(start_response, 200, {"gates": venture.GATES, "ventures": venture.load(self.root)})
+        if path.startswith("/api/auth/") and path.count("/") == 4:
+            # /api/auth/<platform>/connect sends the browser to the platform's own login; /callback stores the result. No secret is ever returned.
+            from urllib.parse import parse_qs, quote
+            from apex.studio_publish import connections
+            _, _, _, platform, step = path.split("/")
+            host = environ.get("HTTP_HOST", "")
+            try:
+                if step == "connect":
+                    location = connections.connect_url(self.root, platform, host)
+                elif step == "callback":
+                    query = {k: v[0] for k, v in parse_qs(environ.get("QUERY_STRING", "")).items()}
+                    got = connections.callback(self.root, platform, query, host)
+                    location = f"/?connected={quote(platform)}#connections" if got["ok"] else f"/?connect_note={quote(platform)}:{quote(str(got.get('detail') or got['state'])[:160])}#connections"
+                else:
+                    return self._respond(start_response, 404, {"error": "NOT_FOUND"})
+            except connections.Standby as exc:
+                location = f"/?connect_note={quote(platform)}:{quote(str(exc)[:160])}#connections"
+            except (ValueError, PermissionError):
+                return self._respond(start_response, 400, {"error": "BAD_REQUEST"})
+            start_response("302 Found", CORS_HEADERS + [("Location", location), ("Cache-Control", "no-store"), ("Content-Length", "0")])
+            return [b""]
+        if path == "/api/connections":
+            from apex import studio_publish as publishers
+            from apex.studio_publish import connections
+            if method == "POST":
+                length = environ.get("CONTENT_LENGTH", "")
+                if not length.isdecimal() or not 2 <= int(length) <= 2000:
+                    return self._respond(start_response, 400, {"error": "BAD_CONTENT_LENGTH"})
+                try:
+                    body = json.loads(environ["wsgi.input"].read(int(length)))
+                    if "paused" in body:
+                        flag = Path(self.root) / "runtime" / "settings" / "factory_paused"
+                        flag.parent.mkdir(parents=True, exist_ok=True)
+                        flag.write_text("1", encoding="utf-8") if body["paused"] else flag.unlink(missing_ok=True)
+                    elif body.get("disconnect"):
+                        connections.disconnect(self.root, body.get("platform"))
+                    elif "auto_publish" in body:
+                        connections.set_auto(self.root, body.get("platform"), bool(body["auto_publish"]))
+                    else:
+                        connections.save_app(self.root, body.get("platform"), body.get("client_id"), body.get("client_secret"))
+                except (ValueError, TypeError, AttributeError, json.JSONDecodeError) as exc:
+                    return self._respond(start_response, 400, {"error": "BAD_REQUEST", "detail": str(exc)[:120]})
+            return self._respond(start_response, 200, {"connections": connections.status(self.root), "paused": publishers.paused(self.root),
+                                                       "publications": publishers.recent(self.root), "daily_cap": publishers.DAILY_CAP})
         if path == "/api/factory/status":
             from urllib.parse import parse_qs
             from apex import factory

@@ -1,6 +1,6 @@
 """The factory: one ordered pipeline from a typed request to a saved, checked result.
 
-    SCOUT -> BRAIN -> CRITIC -> STUDIO -> QC
+    SCOUT -> BRAIN -> CRITIC -> STUDIO -> QC -> PUBLISH
 
 Each stage writes its real state to runtime/studio/<task>/progress.json as it starts and finishes, so the dashboard
 shows what is actually happening rather than a timer. A stage that cannot honestly pass stops the line with a code;
@@ -20,9 +20,9 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import studio_factory
+from .. import studio_factory
 
-STAGES = ("SCOUT", "BRAIN", "CRITIC", "STUDIO", "QC")
+STAGES = ("SCOUT", "BRAIN", "CRITIC", "STUDIO", "QC", "PUBLISH")
 DOMAINS = ("video", "finance", "dating")
 CRITIC = ("You are a strict script editor. You get an IDEA and a SCRIPT for a short video. Answer on the first line with exactly "
           "PASS or FAIL. FAIL if the script argues the opposite of the idea, drifts to another subject, or adds facts, numbers or names "
@@ -127,14 +127,17 @@ def run(task: dict, llm, root, narrate=None, ffmpeg=None, clock=time.time) -> di
         return {**base, "status": "QUALITY_HOLD", "hold_code": f"ROUTE_NOT_BUILT: the {task['domain']} line is not connected to the factory yet; use its own screen", "pipeline": line.state["stages"]}
     try:
         evidence = line.run("SCOUT", lambda: scout(root / "runtime" / "kernel.sqlite3", task["brief"]))
-        lines = line.run("BRAIN", lambda: (lambda l: (l, f"{len(l)} lines written"))(studio_factory.write_script(llm, task)))
+        from . import genetic_prompts, viral_engine
+        genome = genetic_prompts.pick(root)
+        system = viral_engine.system_prompt(task.get("language", "en"), genome["genes"])
+        lines = line.run("BRAIN", lambda: (lambda l: (l, f"{len(l)} lines written with style {genome['id']}"))(studio_factory.write_script(llm, task, system)))
 
         def critic():
             nonlocal lines
             ok, why = critique(llm, task, lines)
             if ok:
                 return True, "passed first time: " + why
-            repaired = studio_factory.write_script(lambda s, u, m: llm(s, u + "\nAn editor rejected the last draft because: " + why + "\nWrite it again and fix that.", m), task)
+            repaired = studio_factory.write_script(lambda s, u, m: llm(s, u + "\nAn editor rejected the last draft because: " + why + "\nWrite it again and fix that.", m), task, system)
             ok2, why2 = critique(llm, task, repaired)
             if not ok2:
                 raise studio_factory.Hold("CRITIC_REJECTED: " + why2)
@@ -144,20 +147,36 @@ def run(task: dict, llm, root, narrate=None, ffmpeg=None, clock=time.time) -> di
         film = line.run("STUDIO", lambda: (lambda r: (r, f"{r['file']['duration']}s film, {'narrated' if r.get('narration') else 'silent'}"))(
             studio_factory.render(task, lines, root / "runtime" / "studio", ffmpeg=ffmpeg, narrate=narrate, clock=clock)))
         line.run("QC", lambda: (True, f"{film['file']['width']}x{film['file']['height']}, audio {film['file']['audio_codec']}, release: {film['release']['decision']}"))
+        meta = viral_engine.metadata(llm, task, lines)
+
+        def publish():
+            from .. import studio_publish as publishers
+            sent = publishers.publish_all(root, task["job_id"], folder / "film.mp4", film["sha256"], meta, clock())
+            return sent, "; ".join(f"{p['platform']}: {p['state']}" + (f" ({p['detail']})" if p.get("detail") else "") for p in sent)[:400]
+        sent = line.run("PUBLISH", publish)
     except studio_factory.Hold as hold:
         return {**base, "status": "QUALITY_HOLD", "hold_code": str(hold)[:200], "pipeline": line.state["stages"]}
     except Exception as exc:                                       # noqa: BLE001
         line.finish("FAILED")
         return {**base, "status": "FAILED", "hold_code": f"{type(exc).__name__}: {str(exc)[:160]}", "pipeline": line.state["stages"]}
+    film.update(domain="video", evidence=evidence, pipeline=line.state["stages"], meta=meta, genome=genome, publications=sent)
+    (folder / "receipt.json").write_text(json.dumps(film, ensure_ascii=False, indent=1), encoding="utf-8")
     line.finish("DONE")
-    film.update(domain="video", evidence=evidence, pipeline=line.state["stages"])
     return film
 
 
 def status(root, task_id: str) -> dict | None:
     if not re.fullmatch(r"film-\d{8}-\d{6}-[0-9a-f]{6}", task_id or ""):
         return None
+    folder = Path(root) / "runtime" / "studio" / task_id
     try:
-        return json.loads((Path(root) / "runtime" / "studio" / task_id / "progress.json").read_text(encoding="utf-8"))
+        out = json.loads((folder / "progress.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    if out.get("state") == "DONE":
+        try:
+            r = json.loads((folder / "receipt.json").read_text(encoding="utf-8"))
+            out["receipt"] = {k: r.get(k) for k in ("job_id", "status", "label", "brief", "language", "file", "idea_to_ready_s", "meta", "genome", "publications", "narration", "lines")}
+        except (OSError, ValueError):
+            pass
+    return out

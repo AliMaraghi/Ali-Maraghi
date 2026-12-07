@@ -52,11 +52,11 @@ def new_job(idea: str, language: str = "en", received_at: float = 0.0, source: s
             "deadline_at": received_at + 300, "source": source, "revision": 1, "state": "PENDING"}
 
 
-def write_script(llm, job: dict) -> list:
+def write_script(llm, job: dict, system: str | None = None) -> list:
     """Seven lines from the local model, kept only if they pass plain checks. Raises Hold otherwise."""
     if llm is None:
         raise Hold("SCRIPT_MODEL_UNAVAILABLE")
-    raw = str(llm(SCRIPT_PROMPT[job["language"]], "IDEA: " + job["brief"], 400))
+    raw = str(llm(system or SCRIPT_PROMPT[job["language"]], "IDEA: " + job["brief"], 400))
     lines = [re.sub(r"^[\s\-\*\d\.\)۰-۹]+", "", l).strip() for l in raw.splitlines()]
     lines = [l for l in lines if l]
     if len(lines) != LINES:
@@ -200,18 +200,12 @@ def probe(path: Path, ffmpeg: str = "ffmpeg") -> dict:
             "video_codec": v[1] if v else None, "audio_codec": a[1] if a else None}
 
 
-def release_gate(receipt: dict, grant: dict | None, destinations: list) -> dict:
-    """Server-side publication decision. A model cannot call or influence this; with today's inputs it always holds."""
-    reasons = []
-    if not receipt.get("narration"):
-        reasons.append("NO_NARRATION: " + (receipt.get("voice_blocked") or "no voice key is stored on the server") + ", so the film is a silent draft")
-    if not grant or not grant.get("active"):
-        reasons.append("NO_STANDING_GRANT: the owner's automatic-publication grant has not been recorded against a named account")
-    if not destinations:
-        reasons.append("NO_DESTINATION: no publishing account is connected on the server")
-    if receipt.get("status") != "RENDERED":
-        reasons.append("NOT_RENDERED")
-    return {"decision": "POLICY_HOLD" if reasons else "ELIGIBLE", "reasons": reasons, "artifact_sha256": receipt.get("sha256"), "policy_version": "studio-release-v1"}
+def release_gate(receipt: dict, grant: dict | None = None, destinations: list | None = None) -> dict:
+    """Whether a film may leave the factory. Decided here, never by a model. Publishing itself is then governed per platform
+    by the owner's own connection and auto-publish switch (apex.studio.publishers); a silent film is allowed and labelled."""
+    reasons = [] if receipt.get("status") == "RENDERED" else ["NOT_RENDERED"]
+    notes = [] if receipt.get("narration") else ["NO_NARRATION: " + (receipt.get("voice_blocked") or "no voice key is stored on the server") + ", so the film is silent"]
+    return {"decision": "POLICY_HOLD" if reasons else "ELIGIBLE", "reasons": reasons, "notes": notes, "artifact_sha256": receipt.get("sha256"), "policy_version": "studio-release-v2"}
 
 
 def render(job: dict, lines: list, artifacts: Path, clock=time.time, threads: int = 2, timeout: int = 200, ffmpeg=None, narrate=None) -> dict:

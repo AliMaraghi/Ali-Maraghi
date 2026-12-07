@@ -124,7 +124,7 @@ function Studio({ lang, film }) {
         {film.hold_code === "FFMPEG_NOT_INSTALLED" && <div style={{ fontSize: 12 }}>{fa ? "ابزار ساخت ویدیو (FFmpeg) روی سرور نیست. با این دکمه نسخهٔ رسمی PyPI در پوشهٔ خود APEX نصب می‌شود (حدود ۱۷۰ مگابایت، رایگان)؛ بعد ایده را دوباره بفرست. " : "The video tool (FFmpeg) is not on the server. This installs the PyPI build inside APEX's own folder (about 170 MB, free); then send the idea again. "}
           <button onClick={() => { setMsg("…"); fetch("/api/studio/install_tools", { method: "POST" }).then((r) => r.json()).then((j) => setMsg(j.installed ? (fa ? "از قبل نصب است" : "already installed") : (fa ? "نصب شروع شد؛ چند دقیقه بعد ایده را دوباره بفرست" : "install started; resend the idea in a few minutes"))).catch(() => setMsg(fa ? "خطا" : "failed")); }}>{fa ? "نصب ابزار ویدیو" : "Install video tool"}</button></div>}
         {film.status === "RENDERED" && <video controls playsInline preload="metadata" style={{ width: 200, borderRadius: 8, marginTop: 6 }} src={`/api/studio/film?id=${film.job_id}`} />}
-        {film.release && <div style={{ fontSize: 12, color: "#c33" }}>{fa ? "منتشر نشده. دلیل‌ها: " : "Not published. Reasons: "}{film.release.reasons.map((r) => fa ? (HOLD[r.split(":")[0]] || r) : r).join(" · ")}</div>}
+        {film.release && film.release.reasons.length > 0 && <div style={{ fontSize: 12, color: "#c33" }}>{fa ? "منتشر نشده. دلیل‌ها: " : "Not published. Reasons: "}{film.release.reasons.map((r) => fa ? (HOLD[r.split(":")[0]] || r) : r).join(" · ")}</div>}
       </div>)}
     </div>);
 }

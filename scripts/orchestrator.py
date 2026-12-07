@@ -95,6 +95,19 @@ _CAPABILITY_REGISTRY = {
 }
 
 
+def _studio_extras(root):
+    """Connection states, recent publications and prompt evolution for the dashboard. Never raises; never contains a secret."""
+    out = {"connections": None, "publications": [], "genetics": None, "factory_paused": False}
+    try:
+        from apex.factory import genetic_prompts
+        from apex import studio_publish as publishers
+        from apex.studio_publish import connections
+        out.update(connections=connections.status(root), publications=publishers.recent(root), genetics=genetic_prompts.summary(root), factory_paused=publishers.paused(root))
+    except Exception as exc:                                       # noqa: BLE001
+        out["extras_error"] = f"{type(exc).__name__}: {str(exc)[:120]}"
+    return out
+
+
 def llm_route(text: str, budget) -> str | None:
     """Fallback classifier for phrasing the fixed regexes below don't catch. Budget-gated like
     every other LLM call here; zero-budget-by-default still applies. A denial, upstream failure,
@@ -726,7 +739,7 @@ def _os_latest(root):
         from apex import scout_common
         return {"cycle": scout_common.latest(root, "os"), "trends": scout_common.latest(root, "trends"),
                 "drafts": scout_common.latest(root, "content_drafts"), "property": scout_common.latest(root, "property"), "social": scout_common.latest(root, "social"), "evening": scout_common.latest(root, "evening"),
-                "ventures": __import__("apex.venture", fromlist=["x"]).load(root), "providers": _providers(root), "listings": scout_common.latest(root, "listings"), "event_links": scout_common.latest(root, "event_links"), "mission_run": scout_common.latest(root, "mission_events"), "studio": scout_common.latest(root, "studio_film"), "global_trends": (lambda g: g and {k: v for k, v in g.items() if k != "all"})(scout_common.latest(root, "global_trends")), "comment_replies": scout_common.latest(root, "comment_replies"),
+                "ventures": __import__("apex.venture", fromlist=["x"]).load(root), "providers": _providers(root), "listings": scout_common.latest(root, "listings"), "event_links": scout_common.latest(root, "event_links"), "mission_run": scout_common.latest(root, "mission_events"), "studio": scout_common.latest(root, "studio_film"), "global_trends": (lambda g: g and {k: v for k, v in g.items() if k != "all"})(scout_common.latest(root, "global_trends")), "comment_replies": scout_common.latest(root, "comment_replies"), "wealth": scout_common.latest(root, "wealth_loop"), **_studio_extras(root),
                 "critic": scout_common.latest(root, "critic"), "evolution": scout_common.latest(root, "evolution"), "graph": scout_common.latest(root, "graph"), "people": __import__("apex.people_graph", fromlist=["x"]).summary(root)}
     except Exception:
         return None

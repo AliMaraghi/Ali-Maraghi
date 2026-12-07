@@ -53,6 +53,18 @@ services:
     depends_on:
       - backend
 
+  factory:                                # the background cycle: trends, the six-hourly film loop, publishing checks
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment: *apex-env
+    command: ["python", "-B", "scripts/apex_os_runner.py", "--loop"]
+    volumes:
+      - apex_runtime:/app/runtime
+    depends_on:
+      - backend
+
   frontend:
     build:
       context: ./apex-ui

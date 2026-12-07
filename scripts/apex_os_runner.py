@@ -27,7 +27,7 @@ from apex import priority, scout_common, trend_scout          # noqa: E402
 INTERVAL = 900
 EXPECTED = {"events": 4 * 3600, "wealth": 4 * 3600, "commute": 4 * 3600, "adult": 4 * 3600, "trends": 6 * 3600,
             "spend": 14 * 86400, "content_drafts": 24 * 3600, "property": 7 * 86400,
-            "listings": 24 * 3600, "event_links": 12 * 3600, "mission_events": 24 * 3600, "global_trends": 6 * 3600, "comment_replies": 3600, "social": 12 * 3600, "critic": 24 * 3600, "evolution": 24 * 3600, "graph": 6 * 3600}
+            "listings": 24 * 3600, "event_links": 12 * 3600, "mission_events": 24 * 3600, "global_trends": 6 * 3600, "wealth_loop": 6 * 3600, "comment_replies": 3600, "social": 12 * 3600, "critic": 24 * 3600, "evolution": 24 * 3600, "graph": 6 * 3600}
 CREDENTIAL = {"A-5": "Reed job-search key", "A-6": "Gmail connection (sync is switched off)"}
 VALUE = {"trends": 3.0, "content_drafts": 4.0, "events": 5.0, "wealth": 6.0, "commute": 2.0, "adult": 3.0, "spend": 6.0}
 
@@ -241,8 +241,19 @@ def cycle(root: Path = ROOT, now: float | None = None, fetch=None, llm="auto", r
         trends = trend_scout.scan(fetch)
         to_record.append(("trends", trends))
         actions.append({"task": "trends", "result": trends["status"], "detail": f"{trends['count']} terms, failed feeds: {trends['feeds_failed'] or 'none'}"})
-    if "global_trends" in due or not (scout_common.latest(root, "global_trends") or {}).get("stored"):
+    try:                                                           # films still processing on a platform, and view counts: re-read, never re-sent
+        from apex import studio_publish as _pub
+        for ch in _pub.reconcile(root, now):
+            actions.append({"task": "publication_check", "result": ch["state"], "detail": f"{ch['job_id']} on {ch['platform']}"})
+    except Exception as exc:                                       # noqa: BLE001
+        actions.append({"task": "publication_check", "result": "FAILED", "detail": f"{type(exc).__name__}: {str(exc)[:120]}"})
+    try:
+        ideas_waiting = (root / "runtime" / "inbox" / "studio_ideas.json").stat().st_size > 4
+    except OSError:
+        ideas_waiting = False
+    if not ideas_waiting and ("wealth_loop" in due or "global_trends" in due or not (scout_common.latest(root, "global_trends") or {}).get("stored")):
         from apex import global_trend_swarm, studio_schema
+        from apex.factory import wealth_loop
         kdb = root / "runtime" / "kernel.sqlite3"
         try:
             mig = studio_schema.apply(kdb, root / "runtime" / "recovery", now)      # backup verified first; creates only missing studio tables
@@ -250,14 +261,22 @@ def cycle(root: Path = ROOT, now: float | None = None, fetch=None, llm="auto", r
                 actions.append({"task": "studio_migration", "result": "OK", "detail": f"{len(mig['applied'])} tables created after verified backup {mig['backup']}"})
         except Exception as exc:                                   # noqa: BLE001
             actions.append({"task": "studio_migration", "result": "FAILED", "detail": f"{type(exc).__name__}: {str(exc)[:120]}"})
-        gt = global_trend_swarm.scan(fetch, scout_common.latest(root, "global_trends"), now)
-        raw_rows = gt.pop("_rows", [])
         try:
-            gt["stored"] = global_trend_swarm.persist(kdb, gt, raw_rows, now)
-        except Exception as exc:                                   # noqa: BLE001
-            gt["stored"] = {"error": f"{type(exc).__name__}: {str(exc)[:120]}"}
-        to_record.append(("global_trends", gt))
-        actions.append({"task": "global_trend_swarm", "result": gt["status"], "detail": f"{gt['markets_ok']}/{gt['markets']} markets, {gt['count']} terms, {gt['cross_language']} in more than one language, failed: {gt['feeds_failed'] or 'none'}, stored: {gt['stored']}"})
+            wl, gt, raw_rows, wfilm = wealth_loop.run(root, llm, fetch, lambda job: _make_film(root, job, llm, now), now, scout_common.latest(root, "global_trends"))
+        except Exception as exc:                                   # noqa: BLE001 - recorded; the rest of the cycle continues
+            wl, gt, raw_rows, wfilm = {"event": "wealth_loop", "status": "FAILED", "detail": f"{type(exc).__name__}: {str(exc)[:160]}", "top": []}, None, [], None
+        if gt is not None:
+            try:
+                gt["stored"] = global_trend_swarm.persist(kdb, gt, raw_rows, now)
+            except Exception as exc:                               # noqa: BLE001
+                gt["stored"] = {"error": f"{type(exc).__name__}: {str(exc)[:120]}"}
+            to_record.append(("global_trends", gt))
+            actions.append({"task": "global_trend_swarm", "result": gt["status"], "detail": f"{gt['markets_ok']}/{gt['markets']} markets, {gt['count']} terms, failed: {gt['feeds_failed'] or 'none'}, stored: {gt['stored']}"})
+        if wfilm is not None:
+            wfilm["queued"] = 0
+            to_record.append(("studio_film", wfilm))
+        to_record.append(("wealth_loop", wl))
+        actions.append({"task": "wealth_loop", "result": wl["status"], "detail": f"{(wl.get('selected') or {}).get('label') or wl.get('detail') or ''} {wl.get('job_id') or ''}".strip()})
     if "comment_replies" in due:
         from apex import comment_responder
         cr = comment_responder.run(root / "runtime" / "kernel.sqlite3", None, llm, None, now)   # no platform adapter exists yet: records BLOCKED
@@ -547,7 +566,7 @@ def loop(root: Path = ROOT, interval: int = INTERVAL) -> None:
     time.sleep(30)
     while True:
         try:
-            out = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), "--once"], cwd=root, timeout=1500,
+            out = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve()), "--once"], cwd=root, timeout=2700,
                                  capture_output=True, text=True, env=dict(os.environ))
             print(f"[os] cycle exit={out.returncode} {(out.stderr or out.stdout).strip()[-200:]}", flush=True)
         except Exception as exc:                                   # noqa: BLE001 - logged, loop survives

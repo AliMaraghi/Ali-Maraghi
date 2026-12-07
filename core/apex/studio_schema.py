@@ -6,7 +6,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VERSION = 1
+VERSION = 2
 TABLES = {
     "studio_global_sources": "source_id TEXT PRIMARY KEY, family TEXT NOT NULL, market TEXT NOT NULL, language TEXT NOT NULL, url TEXT NOT NULL, last_ok REAL, last_error TEXT, failures INTEGER NOT NULL DEFAULT 0",
     "studio_global_research_runs": "run_id TEXT PRIMARY KEY, started_at REAL NOT NULL, finished_at REAL, sources_ok INTEGER, sources_failed INTEGER, observations INTEGER, errors TEXT",
@@ -17,6 +17,9 @@ TABLES = {
     "studio_comment_inbox": "platform TEXT NOT NULL, account TEXT NOT NULL, post_id TEXT NOT NULL, comment_id TEXT NOT NULL, text TEXT NOT NULL, language TEXT, language_confidence REAL, classification TEXT, received_via TEXT NOT NULL, received_at REAL NOT NULL, PRIMARY KEY (platform, account, post_id, comment_id)",
     "studio_reply_outbox": "platform TEXT NOT NULL, account TEXT NOT NULL, post_id TEXT NOT NULL, comment_id TEXT NOT NULL, reply TEXT NOT NULL, reply_hash TEXT NOT NULL, state TEXT NOT NULL, due_at REAL NOT NULL, remote_id TEXT, policy_version TEXT, model TEXT, attempts INTEGER NOT NULL DEFAULT 0, updated_at REAL NOT NULL, PRIMARY KEY (platform, account, post_id, comment_id)",
     "studio_reply_rate_reservations": "id INTEGER PRIMARY KEY, platform TEXT NOT NULL, account TEXT NOT NULL, comment_id TEXT NOT NULL, reserved_at REAL NOT NULL, UNIQUE(platform, account, comment_id)",
+    "studio_connections": "platform TEXT PRIMARY KEY, secret BLOB, account TEXT, state TEXT NOT NULL, auto_publish INTEGER NOT NULL DEFAULT 0, detail TEXT, updated_at REAL NOT NULL",
+    "studio_oauth_pending": "state_hash TEXT PRIMARY KEY, platform TEXT NOT NULL, verifier TEXT, expires REAL NOT NULL",
+    "studio_publications": "job_id TEXT NOT NULL, platform TEXT NOT NULL, artifact_sha256 TEXT NOT NULL, state TEXT NOT NULL, remote_id TEXT, url TEXT, visibility TEXT, detail TEXT, attempts INTEGER NOT NULL DEFAULT 0, views INTEGER, updated_at REAL NOT NULL, PRIMARY KEY (job_id, platform)",
     "studio_webhook_receipts": "provider TEXT NOT NULL, delivery_id TEXT NOT NULL, received_at REAL NOT NULL, body_hash TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (provider, delivery_id)",
 }
 
