@@ -440,7 +440,7 @@ class Factory(unittest.TestCase):
     def llm(self, verdicts):
         calls = {"critic": 0, "script": 0}
         def run(system, user, n):
-            if "strict script editor" in system:
+            if "script editor" in system:
                 calls["critic"] += 1
                 return verdicts[min(calls["critic"], len(verdicts)) - 1]
             calls["script"] += 1
